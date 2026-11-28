@@ -525,6 +525,10 @@ class FingerprintIndex:
             )
         """)
         connection.execute("""
+            ALTER TABLE ducksmiles_fingerprints.entries
+            ADD COLUMN IF NOT EXISTS segment_counts USMALLINT[8]
+        """)
+        connection.execute("""
             CREATE TABLE IF NOT EXISTS ducksmiles_fingerprints.graphs (
                 version VARCHAR PRIMARY KEY, generation VARCHAR NOT NULL, radius INTEGER NOT NULL,
                 width INTEGER NOT NULL, fingerprint_revision BIGINT NOT NULL, threshold DOUBLE NOT NULL,
@@ -581,13 +585,19 @@ class FingerprintIndex:
             tx.execute(
                 "DELETE FROM ducksmiles_fingerprints.entries WHERE (generation, radius, width) = (?, ?, ?)", key
             )
-            inserted, = tx.execute("""
+            segment_counts = "NULL"
+            if definition.bits == 2048:
+                # Eight 32-byte segments, in the same byte order used by search_bits.
+                segment_counts = """list_transform(range(8), i ->
+                    bit_count(from_hex(substr(hex(bits), 64 * i + 1, 64))::BIT))"""
+            inserted, = tx.execute(f"""
                 INSERT INTO ducksmiles_fingerprints.entries
+                    (generation, radius, width, id, bits, popcount, segment_counts)
                 WITH parsed AS MATERIALIZED (
                     SELECT m.id AS id, morgan_fp_bits(m.smiles, ?, ?) AS bits
                     FROM unnest(?::STRUCT(id BIGINT, smiles VARCHAR)[]) AS t(m)
                 )
-                SELECT ?, ?, ?, id, bits, bit_count(bits::BIT) FROM parsed WHERE bits IS NOT NULL
+                SELECT ?, ?, ?, id, bits, bit_count(bits::BIT), {segment_counts} FROM parsed WHERE bits IS NOT NULL
             """, [definition.radius, definition.bits, rows, *key]).fetchone()
             tx.execute("COMMIT")
         return inserted
@@ -619,13 +629,33 @@ class FingerprintIndex:
         if definition.bits % 8 and bits[-1] >> (definition.bits % 8):
             raise ValueError("query fingerprint has bits beyond its declared width")
         popcount = int.from_bytes(bits, "little").bit_count()
-        hits, candidates = self._db.execute("""
-            WITH candidates AS MATERIALIZED (
-                SELECT id, bits FROM ducksmiles_fingerprints.entries
+        candidate_sql = "SELECT id, bits FROM coarse"
+        segment_params = []
+        if definition.bits == 2048 and threshold > 0:
+            query_counts = [int.from_bytes(bits[i:i + 32], "little").bit_count()
+                            for i in range(0, len(bits), 32)]
+            # Bound the intersection independently in each 32-byte segment.
+            overlap = " + ".join(f"least(segment_counts[{i}], q[{i}])::INTEGER" for i in range(1, 9))
+            candidate_sql = f"""
+                SELECT id, bits FROM (
+                    SELECT *, {overlap} AS max_common
+                    FROM coarse CROSS JOIN (SELECT ?::USMALLINT[8] AS q)
+                ) bounded
+                WHERE segment_counts IS NULL OR
+                      coalesce(max_common::DOUBLE / nullif(popcount + query_count - max_common, 0), 0)
+                      >= threshold
+            """
+            segment_params = [query_counts]
+        hits, candidates = self._db.execute(f"""
+            WITH coarse AS (
+                SELECT id, bits, popcount, segment_counts, query_count, threshold
+                FROM ducksmiles_fingerprints.entries
                 CROSS JOIN (SELECT ?::INTEGER AS query_count, ?::DOUBLE AS threshold)
                 WHERE (generation, radius, width) = (?, ?, ?)
                   AND coalesce(least(popcount, query_count)::DOUBLE /
                                nullif(greatest(popcount, query_count), 0), 0) >= threshold
+            ), candidates AS MATERIALIZED (
+                {candidate_sql}
             ), top_hits AS (
                 SELECT id, tanimoto_bit(bits, ?::BLOB) AS score FROM candidates
                 WHERE score >= ? ORDER BY score DESC, id LIMIT ?
@@ -633,7 +663,7 @@ class FingerprintIndex:
             SELECT list(struct_pack(id := id, score := score) ORDER BY score DESC, id),
                    (SELECT count(*) FROM candidates)
             FROM top_hits
-        """, [popcount, threshold, *key, bits, threshold, limit]).fetchone()
+        """, [popcount, threshold, *key, *segment_params, bits, threshold, limit]).fetchone()
         return SimilarityResult(tuple(SimilarityHit(h["id"], h["score"]) for h in hits or ()), candidates)
 
     def build_graph(self, generation: str, definition: MorganFingerprint, *, version: str,

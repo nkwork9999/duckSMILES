@@ -45,6 +45,46 @@ class FingerprintTests(unittest.TestCase):
                 self.assertLessEqual(result.candidates_scored, len(expected))
         self.assertEqual(self.index.search("batch-1", self.definition, "invalid").hits, ())
 
+    def test_partition_bound_prunes_different_elements_at_exact_threshold(self):
+        definition = MorganFingerprint()
+        self.index.replace("elements", definition, [(3, "O"), (2, "C"), (1, "C")])
+        result = self.index.search("elements", definition, "C", threshold=1.0)
+        self.assertEqual(result.hits, (SimilarityHit(1, 1.0), SimilarityHit(2, 1.0)))
+        self.assertEqual(result.candidates_scored, 2)
+
+    def test_partition_bound_includes_half_similarity_and_zero_threshold(self):
+        definition = MorganFingerprint()
+        self.index.replace("one", definition, [(7, "C")])
+        bits, = self.db.execute("SELECT morgan_fp_bits('C')").fetchone()
+        query = bytearray(bits)
+        query[0 if any(bits[32:]) else 32] = 1
+        result = self.index.search_bits("one", definition, bytes(query), threshold=0.5)
+        self.assertEqual(result.hits, (SimilarityHit(7, 0.5),))
+        result = self.index.search_bits("one", definition, bytes(256), threshold=0)
+        self.assertEqual(result.hits, (SimilarityHit(7, 0.0),))
+
+    def test_legacy_rows_are_searchable_before_and_after_replacement(self):
+        # Recreate the six-column file layout used before segment counts.
+        self.db.execute("DROP TABLE ducksmiles_fingerprints.entries")
+        self.db.execute("""
+            CREATE TABLE ducksmiles_fingerprints.entries (
+                generation VARCHAR, radius INTEGER, width INTEGER, id BIGINT, bits BLOB, popcount INTEGER,
+                PRIMARY KEY (generation, radius, width, id))
+        """)
+        self.db.execute("""
+            INSERT INTO ducksmiles_fingerprints.entries
+            SELECT 'old', 2, 2048, 1, bits, bit_count(bits::BIT)
+            FROM (SELECT morgan_fp_bits('C') AS bits)
+        """)
+        with self.connect() as reader:
+            index = FingerprintIndex(reader)
+            definition = MorganFingerprint()
+            expected = (SimilarityHit(1, 1.0),)
+            self.assertEqual(index.search("old", definition, "C", threshold=1).hits, expected)
+            index.replace("old", definition, [(1, "C"), (2, "O")])
+            result = index.search("old", definition, "C", threshold=1)
+            self.assertEqual((result.hits, result.candidates_scored), (expected, 1))
+
     def test_replacement_is_atomic_and_visible_after_reopen(self):
         self.index.replace("batch", self.definition, [(1, "CCO")])
         with self.assertRaises(ValueError):
