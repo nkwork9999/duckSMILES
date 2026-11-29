@@ -1,0 +1,3 @@
+segmented,rows,db_size_bytes,segment_logical_bytes
+False,100000,9187328,0
+True,100000,9973760,1600000

@@ -2696,9 +2696,15 @@ Wasm toolchain, standard-library rebuild, and artifact checks:
 `FingerprintIndex(connection)` stores Morgan bit vectors and popcounts by source generation, radius and bit width.
 Pass a `MorganFingerprint` to `replace(generation, definition, molecules)` and to
 `search(generation, definition, smiles, threshold=0.8, limit=10)`. Each replacement commits atomically.
-Search applies the popcount upper bound before exact Tanimoto scoring, then keeps the top results in
-descending score and ascending molecule ID order. Use a new generation when the source or fingerprint
-implementation changes. The connection should be scoped to one application tenant.
+Search computes the allowed popcount range once per query, scores the surviving fingerprints with
+exact Tanimoto, and orders hits by descending score and ascending molecule ID.
+The default index uses the original six-column fingerprint table.
+For experiments, `FingerprintIndex(connection, use_segments=True)` stores eight segment counts
+when registering 2048-bit fingerprints and uses them to tighten the search bound. Existing rows
+without segment counts use the total-count bound. Enabling the option adds a nullable column to
+the database. Older clients that use positional six-column inserts need a separate database
+for writes. See the [search benchmarks](tasks/evidence/partition-search/README.md).
+Use a new generation when the source or fingerprint implementation changes. The connection should be scoped to one application tenant.
 `build_graph` compares each distinct ID pair once in bounded blocks and saves an exact thresholded graph.
 Read the immutable graph by version with `graph_vertices` and `graph_edges`. The vertex list includes isolated
 molecules, and each edge is stored with its lower ID first.
