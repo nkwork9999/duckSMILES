@@ -3139,7 +3139,8 @@ Pass a <code>MorganFingerprint</code> to <code>replace(generation, definition, m
 Search applies the popcount upper bound before exact Tanimoto scoring, then keeps the top results in
 descending score and ascending molecule ID order. Use a new generation when the source or fingerprint
 implementation changes. The connection should be scoped to one application tenant.
-<code>build_graph</code> compares each distinct ID pair once in bounded blocks and saves an exact thresholded graph.
+For a runnable example and timing results for the default and experimental eight-segment searches, see the <a href="python.html#FingerprintIndex">FingerprintIndex Python guide</a>.</p>
+<p><code>build_graph</code> compares each distinct ID pair once in bounded blocks and saves an exact thresholded graph.
 Read the immutable graph by version with <code>graph_vertices</code> and <code>graph_edges</code>. The vertex list includes isolated
 molecules, and each edge is stored with its lower ID first.
 The native <code>mol_descriptor_summary</code> reuses parsed records within one DuckDB vector when the input SMILES
