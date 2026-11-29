@@ -2693,18 +2693,39 @@ Wasm toolchain, standard-library rebuild, and artifact checks:
 
 ## Embedded descriptor reader
 
-`FingerprintIndex(connection)` stores Morgan bit vectors and popcounts by source generation, radius and bit width.
-Pass a `MorganFingerprint` to `replace(generation, definition, molecules)` and to
-`search(generation, definition, smiles, threshold=0.8, limit=10)`. Each replacement commits atomically.
-Search computes the allowed popcount range once per query, scores the surviving fingerprints with
-exact Tanimoto, and orders hits by descending score and ascending molecule ID.
-The default index uses the original six-column fingerprint table.
-For experiments, `FingerprintIndex(connection, use_segments=True)` stores eight segment counts
-when registering 2048-bit fingerprints and uses them to tighten the search bound. Existing rows
-without segment counts use the total-count bound. Enabling the option adds a nullable column to
-the database. Older clients that use positional six-column inserts need a separate database
-for writes. See the [search benchmarks](tasks/evidence/partition-search/README.md).
-Use a new generation when the source or fingerprint implementation changes. The connection should be scoped to one application tenant.
+### Exact molecular similarity search
+
+The community extension provides the native SQL functions `morgan_fp_bits` and `tanimoto_bit`.
+The Python helper in this repository adds `FingerprintIndex` for repeated searches. This example
+uses the repository's `python/` directory on `PYTHONPATH` and an installed community extension.
+
+```python
+import duckdb
+from ducksmiles_embedded import FingerprintIndex, MorganFingerprint
+
+db = duckdb.connect(":memory:")
+db.load_extension("ducksmiles")
+index = FingerprintIndex(db)
+definition = MorganFingerprint()  # Radius 2, 2048 bits
+index.replace("example-v1", definition, [(1, "CCO"), (2, "OCC"), (3, "CCN")])
+result = index.search("example-v1", definition, "CCO", threshold=0.9, limit=10)
+print([(hit.molecule_id, hit.score) for hit in result.hits])
+# [(1, 1.0), (2, 1.0)]
+```
+
+Each replacement commits atomically. The default uses the original six-column table. It computes
+the allowed range of ON-bit counts once per query, scores the candidates with exact Tanimoto, and
+sorts by descending score and ascending molecule ID. On a warm 249,443-row ZINC index at threshold
+0.9, median single-thread top-ten search time fell from 128.0 to 79.5 ms versus the previous Python
+API. Direct SQL took 84.5 ms in the same run. [Benchmark data and method](tasks/evidence/partition-search/README.md)
+
+The experimental `FingerprintIndex(db, use_segments=True)` adds a nullable column and stores
+eight counts for newly registered 2048-bit fingerprints. Old rows use the total-count bound.
+The segment check cut the mean candidate count from 93,181 to 84.5 in that benchmark and took
+124.6 ms. If older writers use positional six-column inserts, use a separate database for this
+experiment. Use a new generation when the source or fingerprint implementation changes. Scope
+each connection to one application tenant. [Python helper](python/ducksmiles_embedded.py)
+
 `build_graph` compares each distinct ID pair once in bounded blocks and saves an exact thresholded graph.
 Read the immutable graph by version with `graph_vertices` and `graph_edges`. The vertex list includes isolated
 molecules, and each edge is stored with its lower ID first.

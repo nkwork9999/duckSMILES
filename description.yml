@@ -1,7 +1,7 @@
 extension:
   name: ducksmiles
   description: Cheminformatics and numerical analytics for DuckDB - molecular formats, descriptors, fingerprints, similarity, PCA, clustering, regression, scaffold-controlled evaluation, experimental design and candidate-pool Bayesian optimization from SQL
-  version: 0.8.1
+  version: 0.8.2
   language: C++
   build: cmake
   requires_toolchains: rust
@@ -166,6 +166,13 @@ docs:
     a clear `InvalidInputException`; empty-vs-empty returns `0.0` (RDKit
     convention). The SQL-level `bit_count(a & b)::DOUBLE / bit_count(a | b)`
     is still available and produces bit-exact identical results.
+
+    For repeated exact searches, the source repository includes a Python
+    `FingerprintIndex` helper that stores Morgan fingerprints in DuckDB. The
+    default computes the allowed range of ON-bit counts once per query and
+    scores surviving rows with the native `tanimoto_bit` SQL function. Optional
+    eight-segment filtering is experimental.
+    [Python helper and example](https://github.com/nkwork9999/duckSMILES#exact-molecular-similarity-search).
 
     **SQL analytics:** `chem_*` functions add PCA, k-means, Ridge/PLS1,
     fold-local cross-validation, achiral scaffold folds, factorial and central
