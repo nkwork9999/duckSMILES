@@ -1,3 +1,4 @@
+import math
 import os
 import tempfile
 import unittest
@@ -45,7 +46,43 @@ class FingerprintTests(unittest.TestCase):
                 self.assertLessEqual(result.candidates_scored, len(expected))
         self.assertEqual(self.index.search("batch-1", self.definition, "invalid").hits, ())
 
+    def test_default_index_uses_only_total_counts(self):
+        definition = MorganFingerprint()
+        self.index.replace("small", definition, [(1, "C"), (2, "O")])
+        result = self.index.search("small", definition, "C", threshold=1.0)
+        self.assertEqual(result.hits, (SimilarityHit(1, 1.0),))
+        self.assertEqual(result.candidates_scored, 2)
+
+    def test_popcount_interval_uses_native_rounded_threshold(self):
+        # At these endpoints ceil(query_count*t) or floor(query_count/t) drops a hit.
+        for q, n in ((25, 7), (1, 93)):
+            with self.subTest(q=q, n=n):
+                query = ((1 << q) - 1).to_bytes(16, "little")
+                candidate = ((1 << n) - 1).to_bytes(16, "little")
+                generation = f"nested-{q}"
+                self.db.execute("""
+                    INSERT INTO ducksmiles_fingerprints.entries
+                    (generation, radius, width, id, bits, popcount)
+                    VALUES (?, 2, 128, 1, ?, ?)
+                """, [generation, candidate, n])
+                exact = min(n, q) / max(n, q)
+                for t in (math.nextafter(exact, 0), exact, math.nextafter(exact, 1),
+                          math.nextafter(0, 1)):
+                    hits = self.index.search_bits(generation, self.definition, query, threshold=t).hits
+                    self.assertEqual(hits, (SimilarityHit(1, exact),) if t <= exact else ())
+
+    def test_switching_to_default_writer_preserves_segment_search_results(self):
+        segmented = FingerprintIndex(self.db, use_segments=True)
+        definition = MorganFingerprint()
+        segmented.replace("v1", definition, [(1, "C")])
+        self.index.replace("v1", definition, [(4, "O")])
+        result = segmented.search("v1", definition, "O", threshold=1, limit=1_000_000)
+        self.assertEqual(result.hits, (SimilarityHit(4, 1.0),))
+        empty = segmented.search("v1", definition, "C", threshold=1)
+        self.assertEqual((empty.hits, empty.candidates_scored), ((), 1))
+
     def test_partition_bound_prunes_different_elements_at_exact_threshold(self):
+        self.index = FingerprintIndex(self.db, use_segments=True)
         definition = MorganFingerprint()
         self.index.replace("elements", definition, [(3, "O"), (2, "C"), (1, "C")])
         result = self.index.search("elements", definition, "C", threshold=1.0)
@@ -53,6 +90,7 @@ class FingerprintTests(unittest.TestCase):
         self.assertEqual(result.candidates_scored, 2)
 
     def test_partition_bound_includes_half_similarity_and_zero_threshold(self):
+        self.index = FingerprintIndex(self.db, use_segments=True)
         definition = MorganFingerprint()
         self.index.replace("one", definition, [(7, "C")])
         bits, = self.db.execute("SELECT morgan_fp_bits('C')").fetchone()
@@ -77,7 +115,7 @@ class FingerprintTests(unittest.TestCase):
             FROM (SELECT morgan_fp_bits('C') AS bits)
         """)
         with self.connect() as reader:
-            index = FingerprintIndex(reader)
+            index = FingerprintIndex(reader, use_segments=True)
             definition = MorganFingerprint()
             expected = (SimilarityHit(1, 1.0),)
             self.assertEqual(index.search("old", definition, "C", threshold=1).hits, expected)
