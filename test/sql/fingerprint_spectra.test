@@ -143,3 +143,16 @@ query I
 SELECT (chem_isotope_spacing(1.2,0) IS NULL AND chem_top_peaks([10],[1],0) = [])::INTEGER;
 ----
 1
+
+query I
+SELECT (chem_fp_from_bits(chem_fp_on_bits(''::BLOB),0) = ''::BLOB AND
+        chem_fp_hamming(''::BLOB,''::BLOB) = 0 AND chem_fp_contains(''::BLOB,''::BLOB) AND
+        chem_fp_contingency(''::BLOB,''::BLOB) = struct_pack(both_on := 0, only_a := 0, only_b := 0, both_off := 0) AND
+        chem_fp_consensus([''::BLOB],1) = ''::BLOB)::INTEGER;
+----
+1
+
+query I
+SELECT (chem_fp_contains(''::BLOB,unhex('00')) IS NULL AND chem_fp_hamming(NULL::BLOB,''::BLOB) IS NULL)::INTEGER;
+----
+1

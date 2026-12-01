@@ -10,7 +10,8 @@ list_filter(range(8 * octet_length(fp::BLOB)), lambda i:
 
 -- Pack bit indices into DuckSMILES byte order. Duplicate indices are harmless and the last byte is zero-padded.
 CREATE MACRO main.chem_fp_from_bits(indices, n_bits) AS
-CASE WHEN n_bits BETWEEN 1 AND 1048576 AND n_bits = trunc(n_bits)
+CASE WHEN n_bits = 0 AND len(indices) = 0 THEN ''::BLOB
+     WHEN n_bits BETWEEN 1 AND 1048576 AND n_bits = trunc(n_bits)
           AND indices IS NOT NULL AND len(list_filter(indices, lambda bit_idx:
               bit_idx IS NULL OR bit_idx <> trunc(bit_idx) OR bit_idx < 0 OR bit_idx >= n_bits)) = 0 THEN (
     WITH flags AS (
@@ -23,7 +24,9 @@ CASE WHEN n_bits BETWEEN 1 AND 1048576 AND n_bits = trunc(n_bits)
 
 -- Count shared ON, A-only, B-only and shared OFF bits for equal-length fingerprints.
 CREATE MACRO main.chem_fp_contingency(fp_a, fp_b) AS
-CASE WHEN octet_length(fp_a::BLOB) = octet_length(fp_b::BLOB) THEN struct_pack(
+CASE WHEN fp_a::BLOB = ''::BLOB AND fp_b::BLOB = ''::BLOB THEN
+    struct_pack(both_on := 0, only_a := 0, only_b := 0, both_off := 0)
+WHEN octet_length(fp_a::BLOB) = octet_length(fp_b::BLOB) THEN struct_pack(
     both_on := bit_count(fp_a::BLOB::BIT & fp_b::BLOB::BIT),
     only_a := bit_count(fp_a::BLOB::BIT & ~fp_b::BLOB::BIT),
     only_b := bit_count(fp_b::BLOB::BIT & ~fp_a::BLOB::BIT),
@@ -31,11 +34,13 @@ CASE WHEN octet_length(fp_a::BLOB) = octet_length(fp_b::BLOB) THEN struct_pack(
 
 -- Return the number of bit positions that differ between two fingerprints.
 CREATE MACRO main.chem_fp_hamming(fp_a, fp_b) AS
-CASE WHEN octet_length(fp_a::BLOB) = octet_length(fp_b::BLOB) THEN bit_count(xor(fp_a::BLOB::BIT, fp_b::BLOB::BIT)) END;
+CASE WHEN fp_a::BLOB = ''::BLOB AND fp_b::BLOB = ''::BLOB THEN 0
+     WHEN octet_length(fp_a::BLOB) = octet_length(fp_b::BLOB) THEN bit_count(xor(fp_a::BLOB::BIT, fp_b::BLOB::BIT)) END;
 
 -- Screen a candidate for every bit in a query fingerprint. This is a bit-containment test.
 CREATE MACRO main.chem_fp_contains(candidate, required) AS
-CASE WHEN octet_length(candidate::BLOB) = octet_length(required::BLOB)
+CASE WHEN candidate::BLOB = ''::BLOB AND required::BLOB = ''::BLOB THEN true
+     WHEN octet_length(candidate::BLOB) = octet_length(required::BLOB)
      THEN (candidate::BLOB::BIT & required::BLOB::BIT) = required::BLOB::BIT END;
 
 -- Build a consensus fingerprint from bits present in at least the requested fraction of equal-width inputs.

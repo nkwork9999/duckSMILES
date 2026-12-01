@@ -12,7 +12,7 @@ SELECT chem_fp_on_bits(unhex('8101'));
 
 ### chem_fp_from_bits
 
-Pack bit indices into DuckSMILES byte order. Duplicate indices are harmless and the last byte is zero-padded.
+Pack bit indices into DuckSMILES byte order. Duplicate indices are harmless and the last byte is zero-padded. The width can range from 0 to 1,048,576 bits. An empty index list at width zero returns an empty BLOB.
 
 ```sql
 SELECT chem_fp_from_bits([8,7,0,7], 9);
