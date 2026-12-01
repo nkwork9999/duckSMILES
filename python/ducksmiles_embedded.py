@@ -558,6 +558,11 @@ class FingerprintIndex:
             raise TypeError("expected a MorganFingerprint")
         return [generation, definition.radius, definition.bits]
 
+    @staticmethod
+    def _validate_id(molecule_id):
+        if type(molecule_id) is not int or not -(1 << 63) <= molecule_id < (1 << 63):
+            raise ValueError("molecule IDs must be signed 64-bit integers")
+
     def replace(self, generation: str, definition: MorganFingerprint,
                 molecules: list[tuple[int, str | None]]) -> int:
         """Replace one fingerprint generation atomically and return the valid row count."""
@@ -570,8 +575,7 @@ class FingerprintIndex:
             if type(record) is not tuple or len(record) != 2:
                 raise TypeError("expected (id, SMILES) tuples")
             molecule_id, smiles = record
-            if type(molecule_id) is not int or not -(1 << 63) <= molecule_id < (1 << 63):
-                raise ValueError("molecule IDs must be signed 64-bit integers")
+            self._validate_id(molecule_id)
             if molecule_id in seen:
                 raise ValueError("duplicate molecule ID")
             if smiles is not None and type(smiles) is not str:
@@ -629,25 +633,51 @@ class FingerprintIndex:
                     threshold: float = 0.0, limit: int = 10) -> SimilarityResult:
         key = self._definition(generation, definition)
         self._validate_search(threshold, limit)
-        if type(bits) is not bytes or len(bits) != (definition.bits + 7) // 8:
+        return self._match_bits(self._db, key, bits, threshold, limit)
+
+    def search_by_id(self, generation: str, definition: MorganFingerprint, molecule_id: int, *,
+                     threshold: float = 0.0, limit: int = 10) -> SimilarityResult:
+        """Find other IDs using the stored fingerprint. An unindexed ID raises KeyError."""
+        key = self._definition(generation, definition)
+        self._validate_id(molecule_id)
+        self._validate_search(threshold, limit)
+        # Read the reference and candidates from the same committed generation, even during replace().
+        with self._db.cursor() as tx:
+            tx.execute("BEGIN TRANSACTION")
+            row = tx.execute("""
+                SELECT bits FROM ducksmiles_fingerprints.entries
+                WHERE (generation, radius, width, id) = (?, ?, ?, ?)
+            """, [*key, molecule_id]).fetchone()
+            if row is None:
+                raise KeyError(molecule_id)
+            result = self._match_bits(tx, key, row[0], threshold, limit, exclude_id=molecule_id)
+            tx.execute("COMMIT")
+        return result
+
+    def _match_bits(self, connection, key, bits, threshold, limit, *, exclude_id=None):
+        _, _, width = key
+        if type(bits) is not bytes or len(bits) != (width + 7) // 8:
             raise ValueError("query fingerprint byte length does not match its definition")
-        if definition.bits % 8 and bits[-1] >> (definition.bits % 8):
+        if width % 8 and bits[-1] >> (width % 8):
             raise ValueError("query fingerprint has bits beyond its declared width")
         popcount = int.from_bytes(bits, "little").bit_count()
         if threshold > 0 and popcount == 0:
             return SimilarityResult((), 0)
 
-        low, high = 0, definition.bits
+        low, high = 0, width
         if threshold > 0:
             # Use the same rounded division as native Tanimoto, including equality.
             low = bisect_left(range(popcount + 1), threshold, key=lambda n: n / popcount)
-            high = popcount + bisect_left(range(popcount + 1, definition.bits + 1), True,
+            high = popcount + bisect_left(range(popcount + 1, width + 1), True,
                                           key=lambda n: popcount / n < threshold)
         where = """generation = ? AND radius = ? AND width = ?
                    AND popcount BETWEEN ? AND ?"""
-        candidates = f"SELECT id, bits FROM ducksmiles_fingerprints.entries WHERE {where}"
         params = [*key, low, high]
-        if self._use_segments and definition.bits == 2048 and threshold > 0:
+        if exclude_id is not None:
+            where += " AND id <> ?"
+            params.append(exclude_id)
+        candidates = f"SELECT id, bits FROM ducksmiles_fingerprints.entries WHERE {where}"
+        if self._use_segments and width == 2048 and threshold > 0:
             query_counts = [int.from_bytes(bits[i:i + 32], "little").bit_count()
                             for i in range(0, len(bits), 32)]
             overlap = " + ".join(f"least(segment_counts[{i}], ?::INTEGER)" for i in range(1, 9))
@@ -661,7 +691,7 @@ class FingerprintIndex:
                       max_common::DOUBLE / (popcount + ? - max_common) >= ?
             """
             params = [*query_counts, *params, popcount, threshold]
-        hits, count = self._db.execute(f"""
+        hits, count = connection.execute(f"""
             WITH scored AS MATERIALIZED (
                 SELECT id, tanimoto_bit(bits, ?::BLOB) AS score FROM ({candidates}) c
             ), top_hits AS (

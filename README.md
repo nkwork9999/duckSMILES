@@ -2711,7 +2711,15 @@ index.replace("example-v1", definition, [(1, "CCO"), (2, "OCC"), (3, "CCN")])
 result = index.search("example-v1", definition, "CCO", threshold=0.9, limit=10)
 print([(hit.molecule_id, hit.score) for hit in result.hits])
 # [(1, 1.0), (2, 1.0)]
+
+neighbors = index.search_by_id("example-v1", definition, 1, threshold=0.9, limit=1)
+print([(hit.molecule_id, hit.score) for hit in neighbors.hits])
+# [(2, 1.0)]
 ```
+
+`search_by_id` reads the stored fingerprint and its neighbors from one committed snapshot.
+It excludes the query ID before scoring and keeps other IDs with identical fingerprints.
+An ID missing from that generation and fingerprint definition raises `KeyError`.
 
 Each replacement commits atomically. The default uses the original six-column table. It computes
 the allowed range of ON-bit counts once per query, scores the candidates with exact Tanimoto, and

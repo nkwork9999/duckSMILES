@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import duckdb
 
@@ -52,6 +53,42 @@ class FingerprintTests(unittest.TestCase):
         result = self.index.search("small", definition, "C", threshold=1.0)
         self.assertEqual(result.hits, (SimilarityHit(1, 1.0),))
         self.assertEqual(result.candidates_scored, 2)
+
+    def test_search_by_id_uses_stored_fingerprint_and_excludes_only_that_id(self):
+        definition = MorganFingerprint()
+        for segmented in (False, True):
+            with self.subTest(segmented=segmented):
+                index = FingerprintIndex(self.db, use_segments=segmented)
+                index.replace("batch", definition, [(1, "CCO"), (3, "OCC"), (5, "CCO"), (7, "CCN")])
+                index.replace("other", definition, [(0, "CCO")])
+                index.replace("batch", self.definition, [(0, "CCO")])
+                expected = index.search("batch", definition, "CCO", limit=4)
+                for molecule_id in (1, 3, 5):
+                    result = index.search_by_id("batch", definition, molecule_id, limit=2)
+                    self.assertEqual(result.hits, tuple(h for h in expected.hits if h.molecule_id != molecule_id)[:2])
+                    self.assertEqual(result.candidates_scored, expected.candidates_scored - 1)
+                self.assertEqual(index.search_by_id("batch", definition, 1, threshold=1, limit=1).hits,
+                                 (SimilarityHit(3, 1.0),))
+                self.assertEqual(index.search_by_id("other", definition, 0).hits, ())
+                with self.assertRaises(KeyError):
+                    index.search_by_id("batch", definition, 0)
+                for invalid in (True, "1", 2**63):
+                    with self.assertRaises(ValueError):
+                        index.search_by_id("batch", definition, invalid)
+
+    def test_search_by_id_keeps_one_snapshot_when_the_index_is_replaced(self):
+        self.index.replace("batch", self.definition, [(1, "CCO"), (2, "OCC")])
+        match_bits = self.index._match_bits
+
+        def replace_before_scoring(*args, **kwargs):
+            self.index.replace("batch", self.definition, [(1, "N"), (3, "N")])
+            return match_bits(*args, **kwargs)
+
+        with patch.object(self.index, "_match_bits", side_effect=replace_before_scoring):
+            result = self.index.search_by_id("batch", self.definition, 1, threshold=1)
+        self.assertEqual(result.hits, (SimilarityHit(2, 1.0),))
+        self.assertEqual(self.index.search_by_id("batch", self.definition, 1, threshold=1).hits,
+                         (SimilarityHit(3, 1.0),))
 
     def test_popcount_interval_uses_native_rounded_threshold(self):
         # At these endpoints ceil(query_count*t) or floor(query_count/t) drops a hit.
