@@ -2779,3 +2779,7 @@ Set `DUCKSMILES_TEST_EXTENSION` to the absolute path of a trusted local build to
 ## License
 
 MIT License
+
+## Fingerprint and mass-spectrum SQL
+
+The extension includes 20 additional SQL functions. [Function reference and examples](docs/fingerprint_spectra.md)
