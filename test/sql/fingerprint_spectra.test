@@ -1,0 +1,158 @@
+# name: test/sql/fingerprint_spectra.test
+# description: Fingerprint and mass-spectrum SQL
+# group: [sql]
+
+require ducksmiles
+
+# chem_fp_on_bits
+query I
+SELECT (chem_fp_on_bits(unhex('8101')) = [0,7,8])::INTEGER;
+----
+1
+
+# chem_fp_from_bits
+query I
+SELECT (hex(chem_fp_from_bits([8,7,0,7], 9)) = '8101')::INTEGER;
+----
+1
+
+# chem_fp_contingency
+query I
+SELECT ((chem_fp_contingency(unhex('03'), unhex('06'))).both_on=1 AND (chem_fp_contingency(unhex('03'), unhex('06'))).only_a=1 AND (chem_fp_contingency(unhex('03'), unhex('06'))).only_b=1 AND (chem_fp_contingency(unhex('03'), unhex('06'))).both_off=5)::INTEGER;
+----
+1
+
+# chem_fp_hamming
+query I
+SELECT (chem_fp_hamming(unhex('03'), unhex('06')) = 2)::INTEGER;
+----
+1
+
+# chem_fp_contains
+query I
+SELECT (chem_fp_contains(unhex('0F'), unhex('05')) AND NOT chem_fp_contains(unhex('01'), unhex('03')))::INTEGER;
+----
+1
+
+# chem_fp_consensus
+query I
+SELECT (hex(chem_fp_consensus([unhex('03'),unhex('06'),unhex('02')], 0.66))='02')::INTEGER;
+----
+1
+
+# chem_fp_tanimoto_bound
+query I
+SELECT (abs(chem_fp_tanimoto_bound(6, 9) - 2.0/3) < 1e-10)::INTEGER;
+----
+1
+
+# chem_mz_window
+query I
+SELECT (abs((chem_mz_window(100.0, 10.0, 0.005)).lower_mz - 99.995) < 1e-10)::INTEGER;
+----
+1
+
+# chem_fractional_mass_defect
+query I
+SELECT (chem_fractional_mass_defect(100.875) = -0.125)::INTEGER;
+----
+1
+
+# chem_kendrick
+query I
+SELECT (abs((chem_kendrick(28.03130, 14.01565, 14)).mass - 28) < 1e-8 AND abs((chem_kendrick(28.03130, 14.01565, 14)).defect) < 1e-8)::INTEGER;
+----
+1
+
+# chem_isotope_spacing
+query I
+SELECT (abs(chem_isotope_spacing(1.003355, -2) - 0.5016775) < 1e-9)::INTEGER;
+----
+1
+
+# chem_pair_resolving_power
+query I
+SELECT (chem_pair_resolving_power(99.5, 100.5) = 100)::INTEGER;
+----
+1
+
+# chem_neutral_loss_da
+query I
+SELECT (chem_neutral_loss_da(200, 191, -2) = 18)::INTEGER;
+----
+1
+
+# chem_base_peak
+query I
+SELECT ((chem_base_peak([20,10,30], [5,5,0])).mz = 20 AND (chem_base_peak([20,10,30], [5,5,0])).position = 1)::INTEGER;
+----
+1
+
+# chem_normalize_peaks
+query I
+SELECT (chem_normalize_peaks([0,3,6]) = [0,50,100])::INTEGER;
+----
+1
+
+# chem_spectral_centroid
+query I
+SELECT (chem_spectral_centroid([10,20],[1,3]) = 17.5)::INTEGER;
+----
+1
+
+# chem_spectral_entropy
+query I
+SELECT (abs(chem_spectral_entropy([5,5,0]) - ln(2)) < 1e-12)::INTEGER;
+----
+1
+
+# chem_top_peaks
+query I
+SELECT (len(chem_top_peaks([10,20,30],[1,9,9],2))=2 AND (chem_top_peaks([10,20,30],[1,9,9],2))[1].mz=20 AND (chem_top_peaks([10,20,30],[1,9,9],2))[2].position=3)::INTEGER;
+----
+1
+
+# chem_aligned_spectral_cosine
+query I
+SELECT (abs(chem_aligned_spectral_cosine([1,2,0],[2,4,0]) - 1) < 1e-12)::INTEGER;
+----
+1
+
+# chem_tic_peak_count
+query I
+SELECT (chem_tic_peak_count([1,7,2],0.9) = 2)::INTEGER;
+----
+1
+
+query I
+SELECT (chem_fp_from_bits([9],9) IS NULL AND chem_fp_hamming(unhex('01'),unhex('0100')) IS NULL)::INTEGER;
+----
+1
+
+query I
+SELECT (chem_base_peak([10],[0]) IS NULL AND chem_spectral_centroid([10,20],[1]) IS NULL)::INTEGER;
+----
+1
+
+query I
+SELECT (chem_aligned_spectral_cosine([0],[1]) IS NULL AND chem_tic_peak_count([0,0],1) IS NULL)::INTEGER;
+----
+1
+
+query I
+SELECT (chem_isotope_spacing(1.2,0) IS NULL AND chem_top_peaks([10],[1],0) = [])::INTEGER;
+----
+1
+
+query I
+SELECT (chem_fp_from_bits(chem_fp_on_bits(''::BLOB),0) = ''::BLOB AND
+        chem_fp_hamming(''::BLOB,''::BLOB) = 0 AND chem_fp_contains(''::BLOB,''::BLOB) AND
+        chem_fp_contingency(''::BLOB,''::BLOB) = struct_pack(both_on := 0, only_a := 0, only_b := 0, both_off := 0) AND
+        chem_fp_consensus([''::BLOB],1) = ''::BLOB)::INTEGER;
+----
+1
+
+query I
+SELECT (chem_fp_contains(''::BLOB,unhex('00')) IS NULL AND chem_fp_hamming(NULL::BLOB,''::BLOB) IS NULL)::INTEGER;
+----
+1

@@ -1,7 +1,7 @@
 extension:
   name: ducksmiles
   description: Cheminformatics and numerical analytics for DuckDB - molecular formats, descriptors, fingerprints, similarity, PCA, clustering, regression, scaffold-controlled evaluation, experimental design and candidate-pool Bayesian optimization from SQL
-  version: 0.8.2
+  version: 0.9.0
   language: C++
   build: cmake
   requires_toolchains: rust
@@ -207,3 +207,6 @@ docs:
     heavy-atom count and ring count in one STRUCT from a single parse. The source
     repository also includes a Python typed mass-window join and a batched descriptor
     reader.
+
+    Fingerprint and mass-spectrum SQL is available directly after LOAD.
+    [SQL reference and examples](https://github.com/nkwork9999/duckSMILES/blob/main/docs/fingerprint_spectra.md).

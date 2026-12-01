@@ -1,5 +1,8 @@
 #define DUCKDB_EXTENSION_MAIN
 
+#include "fingerprint_spectra_sql.hpp"
+#include "duckdb/parser/statement/create_statement.hpp"
+#include "duckdb/parser/parsed_data/create_macro_info.hpp"
 #include "ducksmiles_extension.hpp"
 #include "ducksmiles.h"
 #include "ducksmiles_compat.hpp"
@@ -2733,9 +2736,21 @@ static void RegisterDucksmilesFunctions(ExtensionLoader &loader) {
 // Extension lifecycle
 // ============================================================================
 
+static void RegisterFeatureMacros(ExtensionLoader &loader) {
+  Connection connection(loader.GetDatabaseInstance());
+  for (auto &statement : connection.ExtractStatements(DUCKSMILES_FEATURE_SQL)) {
+    auto &info =
+        statement->Cast<CreateStatement>().info->Cast<CreateMacroInfo>();
+    info.internal = true;
+    info.temporary = true;
+    loader.RegisterFunction(info);
+  }
+}
+
 void DucksmilesExtension::Load(ExtensionLoader &loader) {
   RegisterDucksmilesFunctions(loader);
   RegisterAnalyticsFunctions(loader);
+  RegisterFeatureMacros(loader);
 }
 
 std::string DucksmilesExtension::Name() { return "ducksmiles"; }
@@ -2744,7 +2759,7 @@ std::string DucksmilesExtension::Version() const {
 #ifdef EXT_VERSION_DUCKSMILES
   return EXT_VERSION_DUCKSMILES;
 #else
-  return "0.8.1";
+  return "0.9.0";
 #endif
 }
 
