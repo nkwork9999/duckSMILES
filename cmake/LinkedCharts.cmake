@@ -1,5 +1,5 @@
 # Bundle the same HTML, CSS and chart code used by the live Miniplot viewer.
-set(chart_dir "${CMAKE_CURRENT_LIST_DIR}/../src/linked_charts")
+get_filename_component(chart_dir "${CMAKE_CURRENT_LIST_DIR}/../src/linked_charts" ABSOLUTE)
 foreach(asset workbench.html workbench.css ranges.js charts.js workbench.js snapshot.js report.sql.in)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${chart_dir}/${asset}")
 endforeach()
@@ -15,8 +15,8 @@ foreach(script ranges charts snapshot workbench)
     string(APPEND CHART_FOOT "\n<script>\n${code}\n</script>")
 endforeach()
 string(APPEND CHART_FOOT "</body></html>")
-configure_file("${chart_dir}/report.sql.in" "${CMAKE_CURRENT_BINARY_DIR}/linked_charts.sql" @ONLY)
-file(READ "${CMAKE_CURRENT_BINARY_DIR}/linked_charts.sql" sql)
+file(READ "${chart_dir}/report.sql.in" template)
+string(CONFIGURE "${template}" sql @ONLY)
 # Separate literals keep each token below the MSVC literal size limit.
 string(REPLACE "\n" "\n)chartsql\"\nR\"chartsql(" sql "${sql}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/linked_charts_sql.hpp"
