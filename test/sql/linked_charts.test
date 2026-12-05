@@ -1,0 +1,46 @@
+# name: test/sql/linked_charts.test
+# description: Linked chemistry reports retain row identity and finite values
+# group: [sql]
+
+require ducksmiles
+
+require json
+
+statement ok
+CREATE VIEW chart_report AS SELECT chem_linked_charts_html(['Dose','Signal'], [
+    {id:9007199254740993::BIGINT,label:'</script> & UV',series:'Run A',vals:[1.0,2.0]},
+    {id:9007199254740994::BIGINT,label:'Reference',series:'Run A',vals:[2.0,'Infinity'::DOUBLE]}
+]) AS html;
+
+query III
+SELECT starts_with(html,'<!doctype html>')::INTEGER, contains(html,'Measurement explorer')::INTEGER,
+       (NOT contains(html,'</script> & UV'))::INTEGER FROM chart_report;
+----
+1	1	1
+
+query T
+SELECT json_extract_string(decode(from_base64(trim(split_part(split_part(html, 'id="measurements">', 2), '</script>', 1)))), '$.rows[0].id')
+FROM chart_report;
+----
+9007199254740993
+
+query I
+SELECT (json_type(decode(from_base64(trim(split_part(split_part(html, 'id="measurements">', 2), '</script>', 1)))), '$.rows[1].vals[1]') = 'NULL')::INTEGER
+FROM chart_report;
+----
+1
+
+statement error
+SELECT chem_linked_charts_html(['A','B'], [{id:1,label:'s',series:NULL,vals:[8]}]);
+----
+one value per measurement
+
+statement error
+SELECT chem_linked_charts_html(['A'], [{id:1,label:'s',series:NULL,vals:[8]}, {id:1,label:'t',series:NULL,vals:[7]}]);
+----
+unique nonnegative
+
+statement error
+SELECT chem_linked_charts_html(['A','A'], [{id:1,label:'s',series:NULL,vals:[8,9]}]);
+----
+unique, non-null measurement names

@@ -8,6 +8,8 @@
 - [291 molecular descriptors](https://nkwork9999.github.io/duckSMILES/descriptors.html) · [Lean verification and RDKit comparison](https://nkwork9999.github.io/duckSMILES/verification.html)
 - [Materials informatics](https://nkwork9999.github.io/duckSMILES/materials.html) · [Molecular graphs](https://nkwork9999.github.io/duckSMILES/graphs.html) · [Mass and formulas](https://nkwork9999.github.io/duckSMILES/mass.html) · [CPU analytics](https://nkwork9999.github.io/duckSMILES/analytics.html)
 
+[Linked chemistry charts](docs/linked_charts.md) export an interactive HTML report directly from SQL. Compare scatter plots, fit a line per pair, or link spectra, histograms, box plots, group means and density heatmaps by observation ID.
+
 Use `mol_descriptor_catalog_json()` for the ordered metadata and
 `mol_descriptor_values_json(smiles)` for the 291-value vector. The offline Lean
 verifier checks the complete vector. It proves properties of SMARTS matching,

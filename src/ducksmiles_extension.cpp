@@ -1,6 +1,7 @@
 #define DUCKDB_EXTENSION_MAIN
 
 #include "fingerprint_spectra_sql.hpp"
+#include "linked_charts_sql.hpp"
 #include "duckdb/parser/statement/create_statement.hpp"
 #include "duckdb/parser/parsed_data/create_macro_info.hpp"
 #include "ducksmiles_extension.hpp"
@@ -2736,9 +2737,9 @@ static void RegisterDucksmilesFunctions(ExtensionLoader &loader) {
 // Extension lifecycle
 // ============================================================================
 
-static void RegisterFeatureMacros(ExtensionLoader &loader) {
+static void RegisterFeatureMacros(ExtensionLoader &loader, const char *sql) {
   Connection connection(loader.GetDatabaseInstance());
-  for (auto &statement : connection.ExtractStatements(DUCKSMILES_FEATURE_SQL)) {
+  for (auto &statement : connection.ExtractStatements(sql)) {
     auto &info =
         statement->Cast<CreateStatement>().info->Cast<CreateMacroInfo>();
     info.internal = true;
@@ -2750,7 +2751,8 @@ static void RegisterFeatureMacros(ExtensionLoader &loader) {
 void DucksmilesExtension::Load(ExtensionLoader &loader) {
   RegisterDucksmilesFunctions(loader);
   RegisterAnalyticsFunctions(loader);
-  RegisterFeatureMacros(loader);
+  RegisterFeatureMacros(loader, DUCKSMILES_FEATURE_SQL);
+  RegisterFeatureMacros(loader, LINKED_CHARTS_SQL);
 }
 
 std::string DucksmilesExtension::Name() { return "ducksmiles"; }
@@ -2759,7 +2761,7 @@ std::string DucksmilesExtension::Version() const {
 #ifdef EXT_VERSION_DUCKSMILES
   return EXT_VERSION_DUCKSMILES;
 #else
-  return "0.9.0";
+  return "0.10.0";
 #endif
 }
 
