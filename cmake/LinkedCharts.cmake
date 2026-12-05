@@ -9,6 +9,7 @@ string(REPLACE "<!-- plotly -->" "<script src=\"https://cdn.plot.ly/plotly-2.27.
 string(REPLACE "<link rel=\"stylesheet\" href=\"/workbench.css\">" "<style>${css}</style>" page "${page}")
 string(REGEX REPLACE "<script defer src=\"/[^\"]+\"></script>" "" page "${page}")
 string(REPLACE "</body></html>" "<script type=\"application/octet-stream\" id=\"measurements\">" CHART_HEAD "${page}")
+string(STRIP "${CHART_HEAD}" CHART_HEAD)
 set(CHART_FOOT "</script>")
 foreach(script ranges charts snapshot workbench)
     file(READ "${chart_dir}/${script}.js" code)
