@@ -145,7 +145,8 @@ set(EXTENSION_SOURCES
     src/analytics_functions.cpp
 )
 
-include_directories(src/include)
+include(cmake/LinkedCharts.cmake)
+include_directories(src/include "${CMAKE_CURRENT_BINARY_DIR}")
 
 # DuckDB links Wasm side modules in a separate emcc POST_BUILD command.
 # target_link_libraries alone does not forward archives to that command.

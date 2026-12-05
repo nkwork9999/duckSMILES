@@ -1,0 +1,17 @@
+CREATE MACRO main.chem_linked_charts_html(measurement_names, observations) AS
+CASE
+    WHEN measurement_names IS NULL OR observations IS NULL THEN NULL
+    WHEN len(measurement_names) = 0 OR len(list_distinct(measurement_names)) <> len(measurement_names)
+        THEN error('Provide unique, non-null measurement names')
+    WHEN len(list_distinct(list_transform(observations, lambda r: r.id::BIGINT))) <> len(observations)
+        OR len(list_filter(observations, lambda r: r.id::BIGINT < 0 OR r.vals IS NULL
+            OR len(r.vals) <> len(measurement_names))) > 0
+        THEN error('Each observation needs a unique nonnegative BIGINT ID and one value per measurement')
+    ELSE concat($charthead$@CHART_HEAD@$charthead$,
+        to_base64(encode(to_json(struct_pack(names := measurement_names::VARCHAR[],
+            rows := list_transform(observations, lambda r: struct_pack(
+                id := r.id::BIGINT::VARCHAR, label := r.label::VARCHAR, series := r.series::VARCHAR,
+                vals := list_transform(r.vals, lambda v: CASE WHEN isfinite(v::DOUBLE) THEN v::DOUBLE END)
+            ))))::VARCHAR)),
+        $chartfoot$@CHART_FOOT@$chartfoot$)
+END;
